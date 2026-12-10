@@ -99,7 +99,7 @@ function runRules(s, ev) {
   const cache = new Map();
   const get = n => { if (!cache.has(n)) { const v = getFact(s, ev, n); cache.set(n, v === undefined ? null : v); } return cache.get(n); };
   const facts = {};
-  for (const r of rules) for (const f of factsOf(r.when, new Set())) if (!f.startsWith('event.')) facts[f] = get(f);
+  for (const r of rules) for (const f of factsOf(r.when, new Set())) if (!f.startsWith('event.') && f !== 'unknown') facts[f] = get(f);
   const matched = [];
   for (const r of rules) {
     if (evalCond(r.when, get)) { matched.push(r); if (r.stop) break; }
