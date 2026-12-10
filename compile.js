@@ -124,7 +124,7 @@ function parseList(s, qs) {
 // Comparator + value from a clause. Returns {op, value} or null.
 function comparator(t, qs) {
   let m;
-  const N = '(-?\\d+)';
+  const N = '(?:the number\\s+)?(-?\\d+)';
   if (/MISSINGORNULL/.test(t)) return { op: 'is_missing', value: null };
   if ((m = t.match(/contains any of (these|the following)[^:]*:?\s*(.*)$/i))) return { op: 'contains_any', value: parseList(m[2], qs) };
   if ((m = t.match(/is none of( these| the following)?:?\s*(.*)$/i))) return { op: 'not_in', value: parseList(m[2], qs) };
@@ -180,9 +180,10 @@ function factOf(t) {
   }
   if (/card/.test(l) && /(payment|charge|purchase|transaction|used)/.test(l) && !/merchant|entry|online|point of sale/.test(l)) {
     if (largest(l)) return W === 120 ? 'f.card_max_120m' : 'f.card_max_30m';
-    if (/(small|100 ORLESS|at most 100|no more than 100)/i.test(t)) return 'f.small_card_10m';
+    if (/(small|100( taka)? ORLESS|at most 100|no more than 100)/i.test(t)) return 'f.small_card_10m';
     return { 5: 'f.card_cnt_5m', 10: 'f.card_count_10m', 15: 'f.card_txn_15m', 30: 'f.card_30m' }[W] || null;
   }
+  if (/device/.test(l) && /(10000|big|large)/.test(l) && /(transfer|cash-?out)/.test(l)) return 'f.dev_big_60m';
   if (/cash-?out/.test(l) && !/agent who/.test(l)) {
     if (largest(l)) return 'f.cash_max_45m';
     if (/customer/.test(l) || W === 60) return 'f.cash_count_60m';
@@ -250,6 +251,8 @@ function parseLeaf(t, qs) {
     if (c && typeof c.value === 'boolean') return { fact, ...c };
     return { fact, op: 'eq', value: !neg && !/outside|away from|other than|differs?/.test(l) };
   }
+  if (fact === 'f.dev_big_60m') t = t.replace(/(of |worth )?(at least )?10000( taka)?( ORMORE)?/i, ' ');
+  if (fact === 'f.small_card_10m') t = t.replace(/(of )?(at most |no more than )?100( taka)?( ORLESS)?/i, ' ');
   const c = comparator(t, qs);
   const ev = enumValue(fact, t, qs);
   if (ev !== undefined && (!c || ['gte', 'lte'].includes(c.op) && fact === 'event.customer.age_band' || typeof c.value !== 'string' || c.value.length > 20))
