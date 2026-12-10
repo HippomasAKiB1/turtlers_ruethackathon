@@ -108,4 +108,9 @@ const server = http.createServer((req, res) => {
 });
 server.keepAliveTimeout = 65000;
 server.listen(process.env.PORT || 3000, () => console.log('listening on', process.env.PORT || 3000));
+
+// Keep-alive: hit our own public URL (through the host's proxy) so an idle free instance never sleeps
+// and loses in-memory night state. RENDER_EXTERNAL_URL is set by Render; no-op elsewhere.
+const selfUrl = process.env.RENDER_EXTERNAL_URL || process.env.KEEPALIVE_URL;
+if (selfUrl) setInterval(() => fetch(selfUrl + '/health').catch(() => {}), 5 * 60 * 1000).unref();
 module.exports = { validate };
