@@ -40,13 +40,23 @@ function stripOutcome(t) {
 function protect(t) {
   const qs = [];
   t = t.replace(/[“"]([^"”]*)[”"]/g, (_, s) => { qs.push(s); return ` QQ${qs.length - 1}QQ `; });
+  // A list of quoted values (or of numbers after "one of"/"none of") becomes one placeholder holding an array.
+  t = t.replace(/QQ\d+QQ(?:\s*,?\s*(?:and|or)?\s*QQ\d+QQ)+/g, m => { qs.push(m.match(/QQ(\d+)QQ/g).map(x => qs[+x.slice(2, -2)])); return ` QQ${qs.length - 1}QQ `; });
+  t = t.replace(/((?:one|none) of(?: these| the following)?:?\s*)((?:the number\s+)?-?\d+(?:\s*,?\s*(?:and|or)?\s*(?:the number\s+)?-?\d+)+)/gi, (_, p, m) => { qs.push(m.match(/-?\d+/g).map(Number)); return `${p} QQ${qs.length - 1}QQ `; });
   t = t.replace(/\([^)]*\)/g, m => (/transfer|cash-?out|card|bill/i.test(m) ? ' OUTKINDS ' : ' '));
   t = t.replace(/\bor more\b/gi, 'ORMORE').replace(/\bor less\b/gi, 'ORLESS').replace(/\bmissing or null\b/gi, 'MISSINGORNULL');
   return { t, qs };
 }
 
+// Split on separators, then re-attach fragments that only continue the previous clause
+// ("..., counting this one, is 3 or more").
 function splitTop(t, sep) {
-  return t.split(sep).filter(x => typeof x === "string").map(x => x.trim()).filter(Boolean);
+  const out = [];
+  for (const x of t.split(sep).filter(x => typeof x === 'string').map(x => x.trim()).filter(Boolean)) {
+    if (out.length && /^(counting|including|not counting|excluding|is|was|are|were|has|have|had|ignoring|which|that|this one|in the \d+|over the|during)\b/i.test(x)) out[out.length - 1] += ', ' + x;
+    else out.push(x);
+  }
+  return out;
 }
 
 function clean(t) {
@@ -103,7 +113,7 @@ function parseList(s, qs) {
   const re = /(the string\s+)?QQ(\d+)QQ|(the number\s+)?(-?\d+)|\b(true|false|null)\b/gi;
   let m;
   while ((m = re.exec(s))) {
-    if (m[2] !== undefined) out.push(qs[+m[2]]);
+    if (m[2] !== undefined) { const v = qs[+m[2]]; Array.isArray(v) ? out.push(...v) : out.push(v); }
     else if (m[4] !== undefined) out.push(Number(m[4]));
     else out.push(m[5].toLowerCase() === 'true' ? true : m[5].toLowerCase() === 'false' ? false : null);
   }
@@ -159,7 +169,7 @@ function factOf(t) {
   if (/confirmed|fraudster/.test(l)) return 'counterparty.confirmed_fraud';
   if (/beneficiar|saved .*payee|added .*payee/.test(l)) return 'counterparty.mins_since_beneficiary_add';
   if (/first paid|days? (ago|since).*paid|paid .* first/.test(l) && /days?/.test(l)) return 'counterparty.first_seen_days';
-  if (/never paid|not paid .* before|new payee|first time .* pa(y|id)|paid before|has paid/.test(l)) return 'counterparty.is_new';
+  if (/never paid|not paid .* before|new payee|first time .* pa(y|id)|paid before|has paid|payee is (not )?new|payee (is|was) (not )?(a )?new/.test(l)) return 'counterparty.is_new';
   if (/memo/.test(l) && /(last|latest|previous|earlier)/.test(l)) return /cash-?out|OUTKINDS/i.test(t) || /outgoing/.test(l) ? 'f.last_out_memo' : 'f.last_memo';
   if (/(percent|%)/.test(l) && /month/.test(l)) return 'txn.amount_pct_of_monthly_avg';
   if (/outgoing|OUTKINDS/i.test(t) && !/monthly/.test(l)) {
@@ -231,7 +241,7 @@ function parseLeaf(t, qs) {
   const fact = factOf(t);
   if (!fact) return { fact: 'unknown', op: 'eq', value: t };
   if (fact === 'counterparty.is_new') {
-    const isNew = /never paid|new payee|first time|not paid .* before|has not paid|hasn't paid/.test(l);
+    const isNew = /never paid|first time|not paid .* before|has not paid|hasn't paid/.test(l) || (/\bnew\b/.test(l) && !/\bnot (a )?new\b|isn't new/.test(l));
     return { fact, op: 'eq', value: isNew };
   }
   if (fact === 'counterparty.confirmed_fraud' || fact === 'txn.geo_is_home') {
