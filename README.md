@@ -1,6 +1,15 @@
 # Night Watch — real-time fraud rule engine
 
-BYTE CITY AI Hackathon, RUET CSE Fest 2K27, Mission 01 (team turtlers).
+BYTE CITY AI Hackathon, RUET CSE Fest 2K27, Mission 01.
+
+## Team
+
+**Team Turtlers**, American International University-Bangladesh (AIUB)
+
+- Akib Hasan Pyil
+- KM Mubin
+- Abdullah Omar Faruk
+- Arnob Das
 
 One HTTP service, two endpoints:
 
