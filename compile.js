@@ -53,7 +53,7 @@ function protect(t) {
 function splitTop(t, sep) {
   const out = [];
   for (const x of t.split(sep).filter(x => typeof x === 'string').map(x => x.trim()).filter(Boolean)) {
-    if (out.length && /^(counting|including|not counting|excluding|is|was|are|were|has|have|had|ignoring|which|that|this one|in the \d+|over the|during)\b/i.test(x)) out[out.length - 1] += ', ' + x;
+    if (out.length && /^(counting|including|not counting|excluding|is|was|are|were|has|have|had|ignoring|which|that (?:sent|paid|made|used|were|was|is|are|has|have|had)|this one|in the \d+|over the|during)\b/i.test(x)) out[out.length - 1] += ', ' + x;
     else out.push(x);
   }
   return out;
@@ -61,6 +61,9 @@ function splitTop(t, sep) {
 
 function clean(t) {
   return t.replace(/^[\s,.;:]+|[\s,.;:]+$/g, '')
+    .replace(/^(when|if|once) (they|it|that|this|these|those|both|all of them) (do|does|happen|happens|are true|is true|match|matches|hold|holds|come together)\b.*$/i, '')
+    .replace(/^(it|this|that|the rule) (only )?(applies|happens|is used|holds|matches|fires)( only)? (when|if)\s+/i, '')
+    .replace(/^(the condition( is)?|this is when|this is for)\s*:?\s*/i, '')
     .replace(/^(and|or|if|when|then|also)\s+/i, '')
     .replace(/^(on top of (both of )?(those|that|these),?\s*)/i, '')
     .replace(/^(\w+ things (come together|are true|hold|all hold)|all of these( are true)?|the following( are true)?)\s*:?\s*/i, '')
@@ -76,7 +79,7 @@ function parseCond(t, qs) {
   if (/all of an empty list of conditions/i.test(t)) return { all: [] };
   // "or" / "," only separate clauses when a new clause starts after them, so lists of
   // event kinds ("transfers or MFS cash-outs") stay inside one leaf.
-  const C = '(?=(?:it|its|it.s|the|their|this|they|a|an|either|both|whether|all of|any one of|on top|-?\\d+)\\b)';
+  const C = '(?=(?:it|its|it.s|the|their|this|that|these|those|they|there|his|her|what|how|a|an|either|both|whether|all of|any one of|on top|-?\\d+)\\b)';
   const OR = new RegExp('\\s*;\\s*|,?\\s+or\\s+' + C + '|,\\s*' + C, 'i');
   const AND = new RegExp('\\s*;\\s*|,?\\s+and\\s+' + C + '|,\\s*' + C, 'i');
   const sub = p => (/^(either|any one of|any of these|at least one of|both|all of|it is not|it's not)/i.test(p) || OR.test(p) ? parseCond(p, qs) : parseLeaf(p, qs));
@@ -160,7 +163,8 @@ const largest = t => /\b(largest|biggest|highest|maximum|max)\b/i.test(t);
 function factOf(t) {
   const l = t.toLowerCase();
   const W = win(l);
-  if (/(the |whether the )login (worked|succeeded|was successful)|whether the login/.test(l)) return 'event.success';
+  if (/(the |whether the )login (worked|succeeded|was successful)|whether the login|\bits success\b|\bsuccess (is|was|equals)\b/.test(l)) return 'event.success';
+  if (/could still spend|available balance/.test(l)) return 'account.balance';
   if (/sim/.test(l) && /swap/.test(l)) return 'f.mins_since_sim_swap';
   if (/password/.test(l) && /reset/.test(l)) return /minutes?\b.*\bago|minutes since|since .*reset/.test(l) && !/method|how|by\b/.test(l) ? 'f.mins_since_reset' : 'f.last_reset_method';
   if (/device/.test(l) && /(change|moved|switch)/.test(l)) return /minutes/.test(l) ? 'f.mins_since_device_change' : 'f.new_device';
@@ -241,7 +245,7 @@ function enumValue(fact, t, qs) {
   const l = t.toLowerCase();
   if (fact === 'event.customer.segment') for (const [w, v] of Object.entries(SEGMENTS)) if (l.includes(w)) return v;
   if (fact === 'event.rail') { const m = l.match(/\b(npsb|beftn|rtgs|internal)\b/); if (m) return m[1].toUpperCase(); }
-  if (fact === 'event.verdict') { const m = l.match(/\b(fraud|legit)\b/); if (m) return m[1].toUpperCase(); }
+  if (fact === 'event.verdict') { const m = l.match(/\b(fraud|legit)/); if (m) return m[1].toUpperCase(); }
   if (fact === 'event.entry_mode') return /online/.test(l) ? 'ONLINE' : 'POS';
   if (fact === 'event.customer.age_band') {
     const m = t.match(/(\d+)\s*ORMORE|60\+/); if (m || /60\+/.test(t)) return '60+';
