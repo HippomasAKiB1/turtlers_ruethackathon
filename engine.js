@@ -217,7 +217,7 @@ function drain(s) {
       s.next++;
       s.timerSeq = null;
       drain(s);
-    }, s.config.gap_timeout_ms || 1500);
+    }, s.config.gap_timeout_ms ?? 1500);
   } else if (!s.pending.size) { clearTimeout(s.timer); s.timerSeq = null; }
 }
 

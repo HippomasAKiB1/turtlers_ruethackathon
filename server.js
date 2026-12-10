@@ -8,7 +8,9 @@ const TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+06:00$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isInt = v => Number.isInteger(v);
 const str = v => typeof v === 'string';
-const ts = v => str(v) && TS.test(v) && !isNaN(Date.parse(v));
+// Date.parse rolls impossible dates over (Feb 30 -> Mar 2), so round-trip the calendar fields.
+const realDate = d => { const [y, m, dd] = d.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1, dd)); return x.getUTCFullYear() === y && x.getUTCMonth() === m - 1 && x.getUTCDate() === dd; };
+const ts = v => str(v) && TS.test(v) && realDate(v.slice(0, 10)) && +v.slice(11, 13) < 24 && +v.slice(14, 16) < 60 && +v.slice(17, 19) < 60;
 const oneOf = (...a) => v => a.includes(v);
 const obj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const posInt = v => isInt(v) && v > 0;
@@ -60,7 +62,7 @@ function validate(ev) {
   if (ev.type === 'TRANSFER') {
     if (!('first_seen' in ev.counterparty)) return 'MISSING_FIELD';
     const fs = ev.counterparty.first_seen;
-    if (fs !== null && !(str(fs) && DATE.test(fs) && !isNaN(Date.parse(fs)))) return 'INVALID_FIELD';
+    if (fs !== null && !(str(fs) && DATE.test(fs) && realDate(fs))) return 'INVALID_FIELD';
   }
   if ((ev.type === 'TRANSFER' || ev.type === 'MFS_CASHOUT') && ev.memo !== undefined && ev.memo !== null && !str(ev.memo)) return 'INVALID_FIELD';
   if (ev.type === 'SESSION_START') {
@@ -73,7 +75,7 @@ function validate(ev) {
   }
   const s = sessions.get(ev.session_id);
   if (!s) return 'UNKNOWN_SESSION';
-  if (ev.account_id !== undefined && !s.balances.has(ev.account_id)) return 'UNKNOWN_ACCOUNT';
+  if (SPEC[ev.type].account_id && !s.balances.has(ev.account_id)) return 'UNKNOWN_ACCOUNT';
   if (ev.type === 'TRANSFER' && ev.rail === 'INTERNAL' && !s.balances.has(ev.counterparty.account_id)) return 'UNKNOWN_ACCOUNT';
   return null;
 }
