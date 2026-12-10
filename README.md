@@ -84,7 +84,16 @@ The desk always speaks with fixed conventions (Rule Language §1.7), so `compile
 
 ## Testing
 
-`test/replay.js` replays a practice night file against any base URL, local or production. It sends out-of-order waves concurrently in the given order and diffs status, decision, reason_codes, matched_rules, actions, balance_after and facts. Night 0 (P-03): 7/7 deliveries match.
+All three scripts take a base URL, so they run against local or production:
+
+- `test/replay.js <night.json> <url>` replays a practice night. It sends out-of-order waves concurrently in the given order and diffs status, decision, reason_codes, matched_rules, actions, balance_after and facts. Night 0 (P-03): **7/7 deliveries match in production**.
+- `test/edge.js <url>` covers 19 edge cases:
+  - every validation error
+  - duplicates, `PAYLOAD_MISMATCH`, gap timeout, `STALE_SEQ`
+  - hold capacity, freeze, a credit into a frozen account
+  - an analyst FRAUD verdict
+  - strictest-wins with reason filtering
+- `test/rush.js <url>` sends 30 withdrawals for one account at once, in shuffled order. Exactly the first 10 by seq are approved and the balance ends at 0. p95 latency against production is about 0.2 s (limit 8 s).
 
 ## AI coding assistants used
 
