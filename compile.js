@@ -169,6 +169,7 @@ function factOf(t) {
   if (/confirmed|fraudster/.test(l)) return 'counterparty.confirmed_fraud';
   if (/beneficiar|saved .*payee|added .*payee/.test(l)) return 'counterparty.mins_since_beneficiary_add';
   if (/first paid|days? (ago|since).*paid|paid .* first/.test(l) && /days?/.test(l)) return 'counterparty.first_seen_days';
+  if (/transfer/.test(l) && summing(l) && /(new|never paid|not paid|first time)/.test(l)) return 'f.out_new_sum_90m';
   if (/never paid|not paid .* before|new payee|first time .* pa(y|id)|paid before|has paid|payee is (not )?new|payee (is|was) (not )?(a )?new/.test(l)) return 'counterparty.is_new';
   if (/memo/.test(l) && /(last|latest|previous|earlier)/.test(l)) return /cash-?out|OUTKINDS/i.test(t) || /outgoing/.test(l) ? 'f.last_out_memo' : 'f.last_memo';
   if (/(percent|%)/.test(l) && /month/.test(l)) return 'txn.amount_pct_of_monthly_avg';
@@ -208,8 +209,8 @@ function factOf(t) {
   if (/entry mode|online|point of sale|\bpos\b|in person/.test(l)) return 'event.entry_mode';
   if (/bill/.test(l)) return 'event.biller_category';
   if (/remittance|source country|came from/.test(l)) return 'event.source_country';
-  if (/salary .*paid|employer|who paid/.test(l)) return 'event.source';
   if (/agent/.test(l)) return 'event.agent_id';
+  if (/salary .*paid|employer|who paid/.test(l)) return 'event.source';
   if (/payee'?s? bank|bank of the payee/.test(l)) return 'event.counterparty.bank';
   if (/payee'?s? name|name of the payee/.test(l)) return 'event.counterparty.name';
   if (/payee'?s? account|payee account/.test(l)) return 'event.counterparty.account_id';
@@ -253,7 +254,11 @@ function parseLeaf(t, qs) {
   const ev = enumValue(fact, t, qs);
   if (ev !== undefined && (!c || ['gte', 'lte'].includes(c.op) && fact === 'event.customer.age_band' || typeof c.value !== 'string' || c.value.length > 20))
     return { fact, op: neg && !c ? 'neq' : (c && c.op === 'neq' ? 'neq' : 'eq'), value: ev };
-  if (!c) return { fact: 'unknown', op: 'eq', value: t };
+  if (!c) {
+    const q = t.match(/QQ(\d+)QQ/);
+    if (q && !Array.isArray(qs[+q[1]])) return { fact, op: neg ? 'neq' : 'eq', value: qs[+q[1]] };
+    return { fact: 'unknown', op: 'eq', value: t };
+  }
   if (fact === 'event.customer.segment' && Array.isArray(c.value)) c.value = c.value.map(v => (typeof v === 'string' ? (Object.entries(SEGMENTS).find(([w]) => v.toLowerCase().startsWith(w)) || [0, v])[1] : v));
   return { fact, ...c };
 }
