@@ -74,27 +74,38 @@ function parseCond(t, qs) {
     return { not: parseCond(m[1], qs) };
   if (/one of an empty list of conditions|any one of an empty list/i.test(t)) return { any: [] };
   if (/all of an empty list of conditions/i.test(t)) return { all: [] };
+  // "or" / "," only separate clauses when a new clause starts after them, so lists of
+  // event kinds ("transfers or MFS cash-outs") stay inside one leaf.
+  const C = '(?=(?:it|its|it.s|the|their|this|they|a|an|either|both|whether|all of|any one of|on top|-?\\d+)\\b)';
+  const OR = new RegExp('\\s*;\\s*|,?\\s+or\\s+' + C + '|,\\s*' + C, 'i');
+  const AND = new RegExp('\\s*;\\s*|,?\\s+and\\s+' + C + '|,\\s*' + C, 'i');
+  const sub = p => (/^(either|any one of|any of these|at least one of|both|all of|it is not|it's not)/i.test(p) || OR.test(p) ? parseCond(p, qs) : parseLeaf(p, qs));
   if ((m = t.match(/^(either|any one of these:?|any of these:?|at least one of these:?)\s+(.*)$/i))) {
-    const parts = splitTop(m[2], /\s*;\s*|,\s*or\s+|\s+or\s+|,\s*/i).map(clean).filter(Boolean);
-    return parts.length > 1 ? { any: parts.map(p => parseCond(p, qs)) } : parseCond(m[2], qs);
+    // "either A or B, and C": the either-group ends at ", and"
+    const chunks = m[2].split(/,\s*and\s+/i);
+    const parts = splitTop(chunks[0], OR).map(clean).filter(Boolean);
+    const grp = parts.length > 1 ? { any: parts.map(sub) } : sub(chunks[0]);
+    if (chunks.length === 1) return grp;
+    return { all: [grp, ...chunks.slice(1).flatMap(x => splitTop(x, AND).map(clean).filter(Boolean)).map(sub)] };
   }
   if ((m = t.match(/^(both|all of these:?)\s+(.*)$/i))) {
-    const parts = splitTop(m[2], /\s*;\s*|,\s*and\s+|\s+and\s+|,\s*/i).map(clean).filter(Boolean);
-    return parts.length > 1 ? { all: parts.map(p => parseCond(p, qs)) } : parseCond(m[2], qs);
+    const parts = splitTop(m[2], AND).map(clean).filter(Boolean);
+    return parts.length > 1 ? { all: parts.map(sub) } : parseCond(m[2], qs);
   }
   // Top level: an "either ... " group runs to the end of the clause; split the rest on commas / "and".
   const ei = t.search(/\b(either|any one of these)\b/i);
   let head = t, tail = null;
   if (ei > 0) { head = t.slice(0, ei); tail = t.slice(ei); }
-  const parts = splitTop(head, /\s*;\s*|,\s*and\s+|,\s*|\s+and\s+(?=(?:it|its|it.s|the|their|this|they|on top)\b)/i).map(clean).filter(Boolean);
-  if (tail) {
-    // a tail like "either A or B, and C" -> keep "either A or B" then C
-    const tparts = tail.split(/,\s*and\s+/i);
-    parts.push(tparts[0]);
-    for (const x of tparts.slice(1)) parts.push(...splitTop(x, /,\s*/).map(clean).filter(Boolean));
+  // A bare "A or B" with no either/and-list (the desk never mixes them) is an any.
+  if (!tail && !/,\s*and\s+/i.test(head)) {
+    const ors = splitTop(head, new RegExp(',?\\s+or\\s+' + C, 'i')).map(clean).filter(Boolean);
+    if (ors.length > 1) return { any: ors.map(sub) };
   }
+  const parts = splitTop(head, AND).map(clean).filter(Boolean);
+  if (tail) parts.push(tail);
   if (parts.length === 1 && !tail) return parseLeaf(parts[0], qs);
-  return { all: parts.map(p => (/^(either|any one of|both|all of|it is not|it's not)/i.test(p) ? parseCond(p, qs) : parseLeaf(p, qs))) };
+  if (parts.length === 1) return parseCond(parts[0], qs);
+  return { all: parts.map(sub) };
 }
 
 function parseValue(s, qs) {
@@ -143,12 +154,13 @@ function comparator(t, qs) {
 const win = t => { const m = t.match(/(\d+)\s*minutes?\s*(before|prior)/i) || t.match(/(?:last|past|previous)\s+(\d+)\s*minutes?/i); return m ? +m[1] : null; };
 const counting = t => /\b(how many|number of|times|count|\d+ ORMORE|at least \d+|more than \d+|fewer than|less than \d+ (outgoing|card|transfer|mfs|bill|login|failed))/i.test(t) || /\b(made|sent|had|has|did)\b.*\bpayments?\b/i.test(t);
 const summing = t => /\b(total|sum|added up|in all|altogether|combined)\b/i.test(t);
-const including = t => /(including|counting|together with) (this|the current)|this one (included|counts)|as well as this/i.test(t);
+const including = t => !/(not|without) (counting|including)|excluding|does not count|doesn't count|not included/i.test(t) && /(including|counting|together with) (this|the current)|this one (included|counts)|as well as this|also counts/i.test(t);
 const largest = t => /\b(largest|biggest|highest|maximum|max)\b/i.test(t);
 
 function factOf(t) {
   const l = t.toLowerCase();
   const W = win(l);
+  if (/(the |whether the )login (worked|succeeded|was successful)|whether the login/.test(l)) return 'event.success';
   if (/sim/.test(l) && /swap/.test(l)) return 'f.mins_since_sim_swap';
   if (/password/.test(l) && /reset/.test(l)) return /minutes?\b.*\bago|minutes since|since .*reset/.test(l) && !/method|how|by\b/.test(l) ? 'f.mins_since_reset' : 'f.last_reset_method';
   if (/device/.test(l) && /(change|moved|switch)/.test(l)) return /minutes/.test(l) ? 'f.mins_since_device_change' : 'f.new_device';
@@ -169,7 +181,11 @@ function factOf(t) {
   if (/confirmed|fraudster/.test(l)) return 'counterparty.confirmed_fraud';
   if (/beneficiar|saved .*payee|added .*payee/.test(l)) return 'counterparty.mins_since_beneficiary_add';
   if (/first paid|days? (ago|since).*paid|paid .* first/.test(l) && /days?/.test(l)) return 'counterparty.first_seen_days';
-  if (/transfer/.test(l) && summing(l) && /(new|never paid|not paid|first time)/.test(l)) return 'f.out_new_sum_90m';
+  if (/transfer/.test(l) && (summing(l) || /taka .*in transfers|in transfers to/.test(l)) && /(new|never paid|not paid|first time)/.test(l)) return 'f.out_new_sum_90m';
+  // "the sum of their amounts in the N minutes before" refers back to outgoing payments
+  if (/sum of their amounts|their (total|combined) amount|total of their amounts/.test(l) && W) return `f.out_sum_${W}m`;
+  if (/\b(paid|made) .*\bbills?\b/.test(l) && W) return 'f.bills_20m';
+  if (/verdict/.test(l)) return 'event.verdict';
   if (/never paid|not paid .* before|new payee|first time .* pa(y|id)|paid before|has paid|payee is (not )?new|payee (is|was) (not )?(a )?new/.test(l)) return 'counterparty.is_new';
   if (/memo/.test(l) && /(last|latest|previous|earlier)/.test(l)) return /cash-?out|OUTKINDS/i.test(t) || /outgoing/.test(l) ? 'f.last_out_memo' : 'f.last_memo';
   if (/(percent|%)/.test(l) && /month/.test(l)) return 'txn.amount_pct_of_monthly_avg';
@@ -225,6 +241,7 @@ function enumValue(fact, t, qs) {
   const l = t.toLowerCase();
   if (fact === 'event.customer.segment') for (const [w, v] of Object.entries(SEGMENTS)) if (l.includes(w)) return v;
   if (fact === 'event.rail') { const m = l.match(/\b(npsb|beftn|rtgs|internal)\b/); if (m) return m[1].toUpperCase(); }
+  if (fact === 'event.verdict') { const m = l.match(/\b(fraud|legit)\b/); if (m) return m[1].toUpperCase(); }
   if (fact === 'event.entry_mode') return /online/.test(l) ? 'ONLINE' : 'POS';
   if (fact === 'event.customer.age_band') {
     const m = t.match(/(\d+)\s*ORMORE|60\+/); if (m || /60\+/.test(t)) return '60+';
@@ -242,6 +259,8 @@ function parseLeaf(t, qs) {
   if (tm) for (const [re, v] of TYPE_WORDS) if (new RegExp('^' + re.source + '$').test(tm[1].trim())) return { fact: 'event.type', op: 'eq', value: v };
   const fact = factOf(t);
   if (!fact) return { fact: 'unknown', op: 'eq', value: t };
+  // A typed value ("the number 1", the string "x") is compared literally, even against a boolean fact.
+  if (/the (number|string)\s/i.test(t) && /^(counterparty\.|txn\.geo_is_home|event\.success)/.test(fact)) { const c = comparator(t, qs); if (c) return { fact, ...c }; }
   if (fact === 'counterparty.is_new') {
     const isNew = /never paid|first time|not paid .* before|has not paid|hasn't paid/.test(l) || (/\bnew\b/.test(l) && !/\bnot (a )?new\b|isn't new/.test(l));
     return { fact, op: 'eq', value: isNew };
